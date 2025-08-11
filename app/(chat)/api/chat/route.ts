@@ -49,13 +49,14 @@ export function getStreamContext() {
         waitUntil: after,
       });
     } catch (error: any) {
-      if (error.message.includes('REDIS_URL')) {
+      if (error.message.includes('REDIS_URL') || error.code === 'ENOTFOUND') {
         console.log(
-          ' > Resumable streams are disabled due to missing REDIS_URL',
+          ' > Resumable streams are disabled due to missing or unreachable Redis connection',
         );
       } else {
-        console.error(error);
+        console.error('Error creating resumable stream context:', error);
       }
+      globalStreamContext = null;
     }
   }
 
@@ -210,11 +211,16 @@ export async function POST(request: Request) {
     const streamContext = getStreamContext();
 
     if (streamContext) {
-      return new Response(
-        await streamContext.resumableStream(streamId, () =>
-          stream.pipeThrough(new JsonToSseTransformStream()),
-        ),
-      );
+      try {
+        return new Response(
+          await streamContext.resumableStream(streamId, () =>
+            stream.pipeThrough(new JsonToSseTransformStream()),
+          ),
+        );
+      } catch (error: any) {
+        console.log(' > Resumable stream failed, falling back to regular stream:', error.message);
+        return new Response(stream.pipeThrough(new JsonToSseTransformStream()));
+      }
     } else {
       return new Response(stream.pipeThrough(new JsonToSseTransformStream()));
     }
@@ -222,6 +228,18 @@ export async function POST(request: Request) {
     if (error instanceof ChatSDKError) {
       return error.toResponse();
     }
+    
+    console.error('Unexpected error in chat route:', error);
+    return new Response(
+      JSON.stringify({ 
+        code: 'internal_server_error:chat', 
+        message: 'Something went wrong. Please try again later.' 
+      }),
+      { 
+        status: 500,
+        headers: { 'Content-Type': 'application/json' }
+      }
+    );
   }
 }
 

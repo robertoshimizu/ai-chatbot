@@ -66,9 +66,15 @@ export async function GET(
     execute: () => {},
   });
 
-  const stream = await streamContext.resumableStream(recentStreamId, () =>
-    emptyDataStream.pipeThrough(new JsonToSseTransformStream()),
-  );
+  let stream;
+  try {
+    stream = await streamContext.resumableStream(recentStreamId, () =>
+      emptyDataStream.pipeThrough(new JsonToSseTransformStream()),
+    );
+  } catch (error: any) {
+    console.log(' > Resumable stream failed, returning empty stream:', error.message);
+    return new Response(emptyDataStream.pipeThrough(new JsonToSseTransformStream()), { status: 200 });
+  }
 
   /*
    * For when the generation is streaming during SSR
